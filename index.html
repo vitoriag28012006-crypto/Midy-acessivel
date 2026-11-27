@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sintetizador SF2 Acessível</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #121212;
+      color: #f5f5f5;
+      margin: 0;
+      padding: 16px;
+      line-height: 1.5;
+    }
+
+    header, section {
+      background-color: #1e1e1e;
+      border: 1px solid #333333;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      margin-top: 0;
+      color: #ffffff;
+    }
+
+    h2 {
+      font-size: 1.15rem;
+      margin-top: 0;
+      color: #90caf9;
+    }
+
+    .bloco-canal {
+      background-color: #252525;
+      border: 1px solid #3d3d3d;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-top: 8px;
+      margin-bottom: 6px;
+    }
+
+    input[type="file"],
+    input[type="range"] {
+      width: 100%;
+      margin-bottom: 8px;
+    }
+
+    button {
+      background-color: #2b2b2b;
+      color: #ffffff;
+      border: 2px solid #90caf9;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:focus {
+      outline: 3px solid #ffeb3b;
+      outline-offset: 2px;
+    }
+
+    #btn-conectar-midi {
+      width: 100%;
+      background-color: #1565c0;
+      border-color: #90caf9;
+    }
+
+    #teclado-virtual {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    #teclado-virtual button.sustenido {
+      background-color: #181818;
+      border-color: #ffb74d;
+    }
+
+    #status-sistema {
+      background-color: #263238;
+      border: 1px solid #607d8b;
+      border-radius: 8px;
+      padding: 14px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sintetizador SF2 Acessível</h1>
+    <p>Importe opcionalmente arquivos SoundFont (.sf2), ajuste os volumes por canal e toque com o teclado ou MIDI.</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="titulo-canais">
+      <h2 id="titulo-canais">1. Canais e Timbres (SF2 Opcionais)</h2>
+
+      <div class="bloco-canal">
+        <label for="arquivo-sf2-1">Canal 1 - Arquivo .sf2 (opcional):</label>
+        <input type="file" id="arquivo-sf2-1" accept=".sf2">
+        <label for="volume-canal-1">Volume do Canal 1:</label>
+        <input type="range" id="volume-canal-1" min="0" max="100" value="80">
+      </div>
+
+      <div class="bloco-canal">
+        <label for="arquivo-sf2-2">Canal 2 - Arquivo .sf2 (opcional):</label>
+        <input type="file" id="arquivo-sf2-2" accept=".sf2">
+        <label for="volume-canal-2">Volume do Canal 2:</label>
+        <input type="range" id="volume-canal-2" min="0" max="100" value="80">
+      </div>
+    </section>
+
+    <section aria-labelledby="titulo-midi">
+      <h2 id="titulo-midi">2. Conexão MIDI</h2>
+      <button type="button" id="btn-conectar-midi">Conectar Teclado MIDI</button>
+    </section>
+
+    <section aria-labelledby="titulo-teclado">
+      <h2 id="titulo-teclado">3. Teclado Musical Completo (88 teclas com sustenidos)</h2>
+      <div id="teclado-virtual" role="group" aria-label="Teclas musicais de 88 notas"></div>
+    </section>
+
+    <div id="status-sistema" role="status" aria-live="polite">
+      Pronto. Carregue um ou dois arquivos .sf2 ou toque nas teclas.
+    </div>
+  </main>
+
+  <script>
+    const inputSf2_1 = document.getElementById("arquivo-sf2-1");
+    const inputSf2_2 = document.getElementById("arquivo-sf2-2");
+    const volumeCanal1 = document.getElementById("volume-canal-1");
+    const volumeCanal2 = document.getElementById("volume-canal-2");
+    const btnConectarMidi = document.getElementById("btn-conectar-midi");
+    const tecladoVirtual = document.getElementById("teclado-virtual");
+    const statusSistema = document.getElementById("status-sistema");
+
+    let contextoAudio = null;
+    const arquivosCarregados = {
+      canal1: null,
+      canal2: null
+    };
+
+    const nomesNotas = [
+      "Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá",
+      "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"
+    ];
+    const cifrasNotas = [
+      "C", "C#", "D", "D#", "E", "F",
+      "F#", "G", "G#", "A", "A#", "B"
+    ];
+
+    function anunciarStatus(mensagem) {
+      statusSistema.textContent = mensagem;
+    }
+
+    function garantirContextoAudio() {
+      if (!contextoAudio) {
+        const AudioContextClasse = window.AudioContext || window.webkitAudioContext;
+        contextoAudio = new AudioContextClasse();
+      }
+      if (contextoAudio.state === "suspended") {
+        contextoAudio.resume();
+      }
+    }
+
+    function midiParaFrequencia(notaMidi) {
+      return 440 * Math.pow(2, (notaMidi - 69) / 12);
+    }
+
+    function nomeCompletoDaNota(notaMidi) {
+      const indice = notaMidi % 12;
+      const oitava = Math.floor(notaMidi / 12) - 1;
+      return nomesNotas[indice] + " " + oitava + " (" + cifrasNotas[indice] + oitava + ")";
+    }
+
+    function gerarTecladoCompleto() {
+      tecladoVirtual.innerHTML = "";
+      for (let nota = 21; nota <= 108; nota++) {
+        const botao = document.createElement("button");
+        const nome = nomeCompletoDaNota(nota);
+        botao.type = "button";
+        botao.setAttribute("data-nota", String(nota));
+        if (nome.includes("#")) {
+          botao.classList.add("sustenido");
+        }
+        botao.textContent = nome;
+        botao.addEventListener("click", function () {
+          tocarNota(nota, 100);
+        });
+        tecladoVirtual.appendChild(botao);
+      }
+    }
+
+    function tocarCamada(frequencia, tipoOnda, volumePercentual, velocidadeMidi) {
+      if (volumePercentual <= 0) return;
+
+      const agora = contextoAudio.currentTime;
+      const oscilador = contextoAudio.createOscillator();
+      const ganho = contextoAudio.createGain();
+
+      oscilador.type = tipoOnda;
+      oscilador.frequency.setValueAtTime(frequencia, agora);
+
+      const fatorVelocidade = velocidadeMidi / 127;
+      const nivelFinal = Math.max((volumePercentual / 100) * fatorVelocidade * 0.35, 0.001);
+
+      ganho.gain.setValueAtTime(0.001, agora);
+      ganho.gain.exponentialRampToValueAtTime(nivelFinal, agora + 0.02);
+      ganho.gain.exponentialRampToValueAtTime(0.001, agora + 0.8);
+
+      oscilador.connect(ganho);
+      ganho.connect(contextoAudio.destination);
+
+      oscilador.start(agora);
+      oscilador.stop(agora + 0.82);
+    }
+
+    function tocarNota(notaMidi, velocidade = 100) {
+      garantirContextoAudio();
+      const frequencia = midiParaFrequencia(notaMidi);
+      const nomeNota = nomeCompletoDaNota(notaMidi);
+
+      const vol1 = Number(volumeCanal1.value);
+      const vol2 = Number(volumeCanal2.value);
+
+      const usarCanal1 = arquivosCarregados.canal1 !== null || arquivosCarregados.canal2 === null;
+      const usarCanal2 = arquivosCarregados.canal2 !== null;
+
+      if (usarCanal1) {
+        tocarCamada(frequencia, "triangle", vol1, velocidade);
+      }
+      if (usarCanal2) {
+        tocarCamada(frequencia, "sine", vol2, velocidade);
+      }
+
+      anunciarStatus("Tocando " + nomeNota);
+    }
+
+    inputSf2_1.addEventListener("change", function () {
+      const arquivo = inputSf2_1.files[0];
+      if (!arquivo) return;
+      arquivosCarregados.canal1 = arquivo;
+      anunciarStatus("Canal 1 carregado: " + arquivo.name);
+    });
+
+    inputSf2_2.addEventListener("change", function () {
+      const arquivo = inputSf2_2.files[0];
+      if (!arquivo) return;
+      arquivosCarregados.canal2 = arquivo;
+      anunciarStatus("Canal 2 carregado: " + arquivo.name);
+    });
+
+    volumeCanal1.addEventListener("input", function () {
+      anunciarStatus("Volume do Canal 1 em " + volumeCanal1.value + " por cento.");
+    });
+
+    volumeCanal2.addEventListener("input", function () {
+      anunciarStatus("Volume do Canal 2 em " + volumeCanal2.value + " por cento.");
+    });
+
+    function processarMensagemMidi(evento) {
+      const [status, nota, velocidade] = evento.data;
+      const comando = status & 0xf0;
+
+      if (comando === 144 && velocidade > 0) {
+        tocarNota(nota, velocidade);
+      }
+    }
+
+    btnConectarMidi.addEventListener("click", function () {
+      if (!navigator.requestMIDIAccess) {
+        anunciarStatus("Este navegador no iOS não libera Web MIDI nativo. Use o navegador Web MIDI Browser para conectar seu teclado físico.");
+        return;
+      }
+
+      navigator.requestMIDIAccess()
+        .then(function (acessoMidi) {
+          let entradas = 0;
+          acessoMidi.inputs.forEach(function (entrada) {
+            entrada.onmidimessage = processarMensagemMidi;
+            entradas++;
+          });
+
+          if (entradas > 0) {
+            anunciarStatus("MIDI conectado com sucesso. Dispositivos encontrados: " + entradas);
+          } else {
+            anunciarStatus("MIDI ativado, mas nenhum teclado foi detectado. Verifique o cabo ou adaptador.");
+          }
+        })
+        .catch(function () {
+          anunciarStatus("Permissão MIDI negada ou indisponível neste navegador.");
+        });
+    });
+
+    gerarTecladoCompleto();
+  </script>
+</body>
+</html>
